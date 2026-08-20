@@ -4,7 +4,7 @@
       {{ $t('ruleTypeSelector.title') }}
       <span class="text-destructive">*</span>
     </label>
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
       <div
         v-for="option in ruleTypeOptions"
         :key="option.value"
@@ -42,7 +42,7 @@
             <h3 class="font-medium text-foreground">
               {{ option.label }}
             </h3>
-            <p class="text-sm text-muted-foreground mt-1">
+            <p class="text-xs text-muted-foreground mt-1">
               {{ option.description }}
             </p>
           </div>
@@ -63,19 +63,22 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { Check, Shield, Heart } from 'lucide-vue-next';
-import { RuleTypeOption } from '@/src/modules/options/website-management/types';
+import { Check, Shield, Heart, Code } from 'lucide-vue-next';
+import {
+  RuleTypeOption,
+  WebsiteRuleType,
+} from '@/src/modules/options/website-management/types';
 
-const { t } = useI18n();
+const { t, te } = useI18n();
 
 interface Props {
-  modelValue: 'blacklist' | 'whitelist';
+  modelValue: WebsiteRuleType;
 }
 
 const props = defineProps<Props>();
 
 const emit = defineEmits<{
-  'update:modelValue': [value: 'blacklist' | 'whitelist'];
+  'update:modelValue': [value: WebsiteRuleType];
 }>();
 
 const selectedType = computed({
@@ -86,21 +89,40 @@ const selectedType = computed({
 const ruleTypeOptions = computed<RuleTypeOption[]>(() => [
   {
     value: 'blacklist',
-    label: t('ruleTypeSelector.blacklist.label'),
-    description: t('ruleTypeSelector.blacklist.description'),
+    label: te('ruleTypeSelector.blacklist.label')
+      ? t('ruleTypeSelector.blacklist.label')
+      : '黑名单',
+    description: te('ruleTypeSelector.blacklist.description')
+      ? t('ruleTypeSelector.blacklist.description')
+      : '禁用翻译功能的网站',
     icon: 'Shield',
     color: 'hover:border-red-200 focus:border-red-300',
   },
   {
     value: 'whitelist',
-    label: t('ruleTypeSelector.whitelist.label'),
-    description: t('ruleTypeSelector.whitelist.description'),
+    label: te('ruleTypeSelector.whitelist.label')
+      ? t('ruleTypeSelector.whitelist.label')
+      : '白名单',
+    description: te('ruleTypeSelector.whitelist.description')
+      ? t('ruleTypeSelector.whitelist.description')
+      : '强制自动翻译的网站',
     icon: 'Heart',
     color: 'hover:border-green-200 focus:border-green-300',
   },
+  {
+    value: 'exclude-selector',
+    label: te('ruleTypeSelector.excludeSelector.label')
+      ? t('ruleTypeSelector.excludeSelector.label')
+      : '排除区域',
+    description: te('ruleTypeSelector.excludeSelector.description')
+      ? t('ruleTypeSelector.excludeSelector.description')
+      : '跳过指定选择器区域不翻译',
+    icon: 'Code',
+    color: 'hover:border-indigo-200 focus:border-indigo-300',
+  },
 ]);
 
-const selectType = (type: 'blacklist' | 'whitelist') => {
+const selectType = (type: WebsiteRuleType) => {
   selectedType.value = type;
 };
 
@@ -108,6 +130,7 @@ const getIcon = (iconName: string) => {
   const icons: Record<string, any> = {
     Shield,
     Heart,
+    Code,
   };
   return icons[iconName] || Shield;
 };

@@ -6,6 +6,7 @@
  * 2. 基于 getComputedStyle 判断 block/inline（语义标签强制 block）
  * 3. 含有 inline 子内容的节点标记为 "paragraph"（翻译基本单元）
  * 4. walkId 防重，避免并发冲突和重复遍历
+ * 5. 支持 WebsiteManager 规则中的自定义 CSS 排除选择器（跳过匹配节点及其子树）
  *
  * 单词翻译和段落翻译共用此模块获取 DOM 节点。
  */
@@ -20,6 +21,7 @@ import {
   isTranslatableTextNode,
   shouldSkipSubtree,
 } from './DomTranslationPolicy';
+import { WebsiteManager } from '../options/website-management/manager';
 
 // ============================================================
 // 类型定义
@@ -54,12 +56,75 @@ function createWalkId(): string {
 }
 
 // ============================================================
+// 自定义排除选择器管理
+// ============================================================
+
+let cachedExcludeSelectors: string[] | null = null;
+
+/**
+ * 设置当前生效的自定义排除选择器
+ */
+export function setExcludeSelectors(selectors: string[]): void {
+  cachedExcludeSelectors = Array.isArray(selectors) ? [...selectors] : [];
+}
+
+/**
+ * 从 WebsiteManager 异步加载当前 URL 的排除选择器并缓存
+ */
+export async function initExcludeSelectors(
+  url = typeof window !== 'undefined' ? window.location?.href : '',
+): Promise<string[]> {
+  if (!url) return [];
+  try {
+    const websiteManager = new WebsiteManager();
+    const selectors = await websiteManager.getExcludeSelectors(url);
+    cachedExcludeSelectors = selectors;
+    return selectors;
+  } catch (error) {
+    console.warn('[DomWalker] 获取排除选择器失败:', error);
+    return [];
+  }
+}
+
+/**
+ * 检查元素是否匹配用户自定义排除选择器（自身或祖先元素匹配）
+ */
+export function isExcludedBySelector(
+  element: HTMLElement,
+  customSelectors?: string[],
+): boolean {
+  const selectors = customSelectors ?? cachedExcludeSelectors;
+  if (!selectors || selectors.length === 0) return false;
+
+  for (const selector of selectors) {
+    const trimmed = typeof selector === 'string' ? selector.trim() : '';
+    if (!trimmed) continue;
+    try {
+      if (element.matches?.(trimmed) || Boolean(element.closest?.(trimmed))) {
+        return true;
+      }
+    } catch (e) {
+      // 忽略非法 CSS 选择器语法错误
+      console.warn(`[DomWalker] 忽略无效 CSS 选择器: "${selector}"`, e);
+    }
+  }
+
+  return false;
+}
+
+// ============================================================
 // 元素分类判断
 // ============================================================
 
 /** 是否应该完全跳过（不遍历、不翻译） */
-function shouldSkipEntirely(element: HTMLElement): boolean {
-  return shouldSkipSubtree(element);
+function shouldSkipEntirely(
+  element: HTMLElement,
+  customSelectors?: string[],
+): boolean {
+  if (shouldSkipSubtree(element)) {
+    return true;
+  }
+  return isExcludedBySelector(element, customSelectors);
 }
 
 /** 是否为原子 inline 元素（不深入遍历，但文本参与父级翻译） */
@@ -89,7 +154,7 @@ function isInlineElement(element: HTMLElement): boolean {
 /**
  * 从段落节点中提取文本内容，保留合理的空白
  */
-function extractTextFromNode(node: Node): string {
+function extractTextFromNode(node: Node, customSelectors?: string[]): string {
   if (node.nodeType === Node.TEXT_NODE) {
     const text = node.textContent ?? '';
     const trimmed = text.trim();
@@ -107,8 +172,8 @@ function extractTextFromNode(node: Node): string {
 
   if (element.tagName === 'BR') return '\n';
 
-  // 跳过完全忽略的元素
-  if (shouldSkipEntirely(element)) return '';
+  // 跳过完全忽略的元素（包括自定义排除区域）
+  if (shouldSkipEntirely(element, customSelectors)) return '';
 
   // 原子 inline 元素 - 直接取文本
   if (isAtomicInline(element)) {
@@ -118,7 +183,7 @@ function extractTextFromNode(node: Node): string {
   // 递归子节点
   let result = '';
   for (const child of element.childNodes) {
-    result += extractTextFromNode(child);
+    result += extractTextFromNode(child, customSelectors);
   }
   return result;
 }
@@ -126,10 +191,17 @@ function extractTextFromNode(node: Node): string {
 /**
  * 收集段落内的文本节点
  */
-function collectTextNodes(element: HTMLElement): Text[] {
+function collectTextNodes(
+  element: HTMLElement,
+  customSelectors?: string[],
+): Text[] {
   const textNodes: Text[] = [];
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, {
     acceptNode: (node) => {
+      const parent = node.parentElement;
+      if (parent && isExcludedBySelector(parent, customSelectors)) {
+        return NodeFilter.FILTER_REJECT;
+      }
       return isTranslatableTextNode(node as Text, element)
         ? NodeFilter.FILTER_ACCEPT
         : NodeFilter.FILTER_REJECT;
@@ -156,7 +228,11 @@ function collectTextNodes(element: HTMLElement): Text[] {
  * - data-illa-block: 块级节点
  * - data-illa-inline: 行内节点
  */
-function walkAndLabel(element: HTMLElement, walkId: string): WalkResult {
+function walkAndLabel(
+  element: HTMLElement,
+  walkId: string,
+  customSelectors?: string[],
+): WalkResult {
   // 已经被本次 walk 遍历过，跳过
   if (element.getAttribute(DOM_LABELS.WALKED) === walkId) {
     return { forceBlock: false, isInline: false };
@@ -167,8 +243,8 @@ function walkAndLabel(element: HTMLElement, walkId: string): WalkResult {
     return { forceBlock: false, isInline: true };
   }
 
-  // 完全跳过
-  if (shouldSkipEntirely(element)) {
+  // 完全跳过（内置不可翻译标签 或 自定义 CSS 排除选择器）
+  if (shouldSkipEntirely(element, customSelectors)) {
     return { forceBlock: false, isInline: false };
   }
 
@@ -184,7 +260,7 @@ function walkAndLabel(element: HTMLElement, walkId: string): WalkResult {
         hasInlineChild = true;
       }
     } else if (isHTMLElement(child)) {
-      const result = walkAndLabel(child, walkId);
+      const result = walkAndLabel(child, walkId, customSelectors);
       if (result.isInline) {
         hasInlineChild = true;
       }
@@ -239,13 +315,18 @@ function clearLabels(root: HTMLElement): void {
  * - 段落翻译模式：用返回的 ParagraphInfo.element 作为翻译单元
  *
  * @param root 遍历的根节点
+ * @param excludeSelectors 可选的自定义排除选择器数组（默认自动使用缓存的规则）
  * @returns 段落信息列表（按文档顺序）
  */
-export function walkAndCollectParagraphs(root: HTMLElement): ParagraphInfo[] {
+export function walkAndCollectParagraphs(
+  root: HTMLElement,
+  excludeSelectors?: string[],
+): ParagraphInfo[] {
   const walkId = createWalkId();
+  const selectors = excludeSelectors ?? cachedExcludeSelectors ?? undefined;
 
   // 第一步：遍历并标记
-  walkAndLabel(root, walkId);
+  walkAndLabel(root, walkId, selectors);
 
   // 第二步：收集所有段落节点
   const paragraphElements = [
@@ -258,6 +339,11 @@ export function walkAndCollectParagraphs(root: HTMLElement): ParagraphInfo[] {
   const paragraphs: ParagraphInfo[] = [];
 
   for (const element of paragraphElements) {
+    // 排除节点校验
+    if (isExcludedBySelector(element, selectors)) {
+      continue;
+    }
+
     // 跳过内部包含其他段落的节点（只取叶子段落）
     // 但如果段落内有 block 子节点，仍然保留（后续由调用方处理混合内容）
     const childParagraphs = element.querySelectorAll(
@@ -276,10 +362,10 @@ export function walkAndCollectParagraphs(root: HTMLElement): ParagraphInfo[] {
       if (hasBlockParagraphChild) continue;
     }
 
-    const textContent = extractTextFromNode(element);
+    const textContent = extractTextFromNode(element, selectors);
     if (!textContent.trim() || textContent.trim().length < 2) continue;
 
-    const textNodes = collectTextNodes(element);
+    const textNodes = collectTextNodes(element, selectors);
     if (textNodes.length === 0) continue;
 
     paragraphs.push({ element, textContent, textNodes });

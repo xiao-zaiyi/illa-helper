@@ -1,5 +1,10 @@
 import glob from './glob';
-import { WebsiteRule, WebsiteManagementSettings, WebsiteStatus } from './types';
+import {
+  WebsiteRule,
+  WebsiteManagementSettings,
+  WebsiteStatus,
+  WebsiteRuleType,
+} from './types';
 
 // 默认设置
 const DEFAULT_SETTINGS: WebsiteManagementSettings = { rules: [] };
@@ -70,6 +75,41 @@ export class WebsiteManager {
   }
 
   /**
+   * 获取当前 URL 匹配的所有排除选择器（合并去重）
+   */
+  async getExcludeSelectors(url: string): Promise<string[]> {
+    if (!url) return [];
+
+    const settings = await this.getSettings();
+
+    const now = Date.now();
+    if (this.cacheTimestamp && now - this.cacheTimestamp > 5000) {
+      this.clearCache();
+    }
+
+    const excludeRules = settings.rules.filter(
+      (rule) => rule.type === 'exclude-selector' && rule.enabled,
+    );
+
+    const selectorSet = new Set<string>();
+
+    for (const rule of excludeRules) {
+      if (glob.match(rule.pattern, url)) {
+        if (rule.excludeSelectors && Array.isArray(rule.excludeSelectors)) {
+          for (const selector of rule.excludeSelectors) {
+            const trimmed = selector.trim();
+            if (trimmed) {
+              selectorSet.add(trimmed);
+            }
+          }
+        }
+      }
+    }
+
+    return Array.from(selectorSet);
+  }
+
+  /**
    * 获取所有规则
    */
   async getRules(): Promise<WebsiteRule[]> {
@@ -80,9 +120,7 @@ export class WebsiteManager {
   /**
    * 根据类型获取规则
    */
-  async getRulesByType(
-    type: 'blacklist' | 'whitelist',
-  ): Promise<WebsiteRule[]> {
+  async getRulesByType(type: WebsiteRuleType): Promise<WebsiteRule[]> {
     // 清除缓存确保获取最新规则列表
     this.clearCache();
     const settings = await this.getSettings();
@@ -94,8 +132,9 @@ export class WebsiteManager {
    */
   async addRule(
     pattern: string,
-    type: 'blacklist' | 'whitelist',
+    type: WebsiteRuleType,
     description?: string,
+    excludeSelectors?: string[],
   ): Promise<void> {
     if (!pattern) return;
 
@@ -129,6 +168,8 @@ export class WebsiteManager {
       enabled: true,
       createdAt: new Date(),
       description,
+      excludeSelectors:
+        type === 'exclude-selector' ? excludeSelectors : undefined,
     };
 
     settings.rules.push(newRule);
@@ -274,7 +315,9 @@ export class WebsiteManager {
       !rule.pattern ||
       typeof rule.enabled !== 'boolean' ||
       !rule.createdAt ||
-      (rule.type !== 'blacklist' && rule.type !== 'whitelist')
+      (rule.type !== 'blacklist' &&
+        rule.type !== 'whitelist' &&
+        rule.type !== 'exclude-selector')
     ) {
       return null;
     }
@@ -291,6 +334,13 @@ export class WebsiteManager {
       enabled: rule.enabled,
       createdAt,
       description: rule.description,
+      excludeSelectors: Array.isArray(rule.excludeSelectors)
+        ? rule.excludeSelectors
+            .filter(
+              (s): s is string => typeof s === 'string' && s.trim().length > 0,
+            )
+            .map((s) => s.trim())
+        : undefined,
     };
   }
 

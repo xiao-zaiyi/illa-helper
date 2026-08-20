@@ -79,6 +79,18 @@
                     whitelistCount
                   }})
                 </button>
+                <button
+                  @click="filterType = 'exclude-selector'"
+                  :class="[
+                    'px-3 py-2 rounded-md text-sm transition-colors flex items-center gap-1',
+                    filterType === 'exclude-selector'
+                      ? 'bg-indigo-600 text-white'
+                      : 'border border-border hover:bg-accent hover:text-accent-foreground',
+                  ]"
+                >
+                  <Code class="w-3 h-3" />
+                  排除区域 ({{ excludeSelectorCount }})
+                </button>
               </div>
             </div>
 
@@ -106,32 +118,32 @@
           </div>
         </div>
 
-        <!-- 规则表格 -->
-        <div class="bg-card rounded-lg border border-border">
+        <!-- 规则列表 -->
+        <div class="rounded-md border border-border">
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead class="w-12">
                   <input
+                    type="checkbox"
                     v-model="selectAll"
                     @change="handleSelectAll"
-                    type="checkbox"
                     class="rounded border-border focus:ring-ring"
                   />
                 </TableHead>
-                <TableHead class="w-24">
+                <TableHead class="w-32">
                   {{ $t('websiteManagement.tableType') }}
                 </TableHead>
-                <TableHead class="w-96">
+                <TableHead>
                   {{ $t('websiteManagement.tablePattern') }}
                 </TableHead>
-                <TableHead class="w-64">
+                <TableHead>
                   {{ $t('websiteManagement.tableDescription') }}
                 </TableHead>
-                <TableHead class="w-20">
+                <TableHead class="w-24">
                   {{ $t('websiteManagement.tableStatus') }}
                 </TableHead>
-                <TableHead class="w-12 text-right">
+                <TableHead class="w-20 text-right">
                   {{ $t('websiteManagement.tableActions') }}
                 </TableHead>
               </TableRow>
@@ -140,13 +152,13 @@
               <TableRow
                 v-for="rule in filteredRules"
                 :key="rule.id"
-                class="hover:bg-muted/25"
+                class="hover:bg-muted/50"
               >
                 <TableCell>
                   <input
-                    v-model="selectedRules"
-                    :value="rule.id"
                     type="checkbox"
+                    :value="rule.id"
+                    v-model="selectedRules"
                     class="rounded border-border focus:ring-ring"
                   />
                 </TableCell>
@@ -157,20 +169,28 @@
                         'p-1 rounded-full',
                         rule.type === 'blacklist'
                           ? 'bg-red-100 text-red-600 dark:bg-red-900/20 dark:text-red-400'
-                          : 'bg-green-100 text-green-600 dark:bg-green-900/20 dark:text-green-400',
+                          : rule.type === 'whitelist'
+                            ? 'bg-green-100 text-green-600 dark:bg-green-900/20 dark:text-green-400'
+                            : 'bg-indigo-100 text-indigo-600 dark:bg-indigo-900/20 dark:text-indigo-400',
                       ]"
                     >
                       <Shield
                         v-if="rule.type === 'blacklist'"
                         class="w-3 h-3"
                       />
-                      <Heart v-else class="w-3 h-3" />
+                      <Heart
+                        v-else-if="rule.type === 'whitelist'"
+                        class="w-3 h-3"
+                      />
+                      <Code v-else class="w-3 h-3" />
                     </div>
                     <span class="text-xs font-medium">
                       {{
                         rule.type === 'blacklist'
                           ? $t('websiteManagement.blacklist')
-                          : $t('websiteManagement.whitelist')
+                          : rule.type === 'whitelist'
+                            ? $t('websiteManagement.whitelist')
+                            : '排除区域'
                       }}
                     </span>
                   </div>
@@ -183,6 +203,16 @@
                     >
                       {{ rule.pattern }}
                     </code>
+                    <div
+                      v-if="
+                        rule.type === 'exclude-selector' &&
+                        rule.excludeSelectors?.length
+                      "
+                      class="text-[11px] text-muted-foreground mt-1 font-mono truncate"
+                      :title="rule.excludeSelectors.join(', ')"
+                    >
+                      选择器: {{ rule.excludeSelectors.join(', ') }}
+                    </div>
                     <button
                       @click="copyToClipboard(rule.pattern)"
                       class="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity p-1 hover:bg-background rounded text-xs"
@@ -331,6 +361,7 @@ import {
   Trash2,
   Shield,
   Heart,
+  Code,
   Edit3,
   Globe,
 } from 'lucide-vue-next';
@@ -361,7 +392,9 @@ const manager = new WebsiteManager();
 // 响应式数据
 const allRules = ref<WebsiteRule[]>([]);
 const searchQuery = ref('');
-const filterType = ref<'all' | 'blacklist' | 'whitelist'>('all');
+const filterType = ref<'all' | 'blacklist' | 'whitelist' | 'exclude-selector'>(
+  'all',
+);
 const selectedRules = ref<string[]>([]);
 const selectAll = ref(false);
 const showAddDialog = ref(false);
@@ -374,6 +407,11 @@ const blacklistCount = computed(() => {
 
 const whitelistCount = computed(() => {
   return allRules.value.filter((rule) => rule.type === 'whitelist').length;
+});
+
+const excludeSelectorCount = computed(() => {
+  return allRules.value.filter((rule) => rule.type === 'exclude-selector')
+    .length;
 });
 
 const filteredRules = computed(() => {
@@ -437,6 +475,7 @@ const handleSaveRule = async (
         ruleData.pattern,
         ruleData.type,
         ruleData.description,
+        ruleData.excludeSelectors,
       );
     }
 

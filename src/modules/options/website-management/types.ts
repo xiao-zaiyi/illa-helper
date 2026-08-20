@@ -1,10 +1,13 @@
+export type WebsiteRuleType = 'blacklist' | 'whitelist' | 'exclude-selector';
+
 export interface WebsiteRule {
   id: string;
   pattern: string;
-  type: 'blacklist' | 'whitelist';
+  type: WebsiteRuleType;
   enabled: boolean;
   createdAt: Date;
   description?: string;
+  excludeSelectors?: string[];
 }
 
 export interface WebsiteManagementSettings {
@@ -14,7 +17,7 @@ export interface WebsiteManagementSettings {
 export type WebsiteStatus = 'blacklisted' | 'whitelisted' | 'normal';
 
 export interface RuleTypeOption {
-  value: 'blacklist' | 'whitelist';
+  value: WebsiteRuleType;
   label: string;
   description: string;
   icon: string;

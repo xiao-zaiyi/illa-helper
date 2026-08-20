@@ -16,6 +16,7 @@ import { IContentManager, ServiceContainer } from './types';
 import { LazyLoadingService } from './services/LazyLoadingService';
 import { ContentSegment } from '../processing/ProcessingStateManager';
 import { languageService } from '../core/translation/LanguageService';
+import { initExcludeSelectors } from '../processing/DomWalker';
 
 /**
  * 翻译显示状态管理器
@@ -222,6 +223,9 @@ export class ContentManager implements IContentManager {
         console.log('[ContentManager] 网站在黑名单中，跳过初始化');
         return;
       }
+
+      // 初始化自定义 CSS 排除选择器
+      await initExcludeSelectors();
 
       // 验证配置
       await this.validateConfiguration();
