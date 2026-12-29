@@ -462,7 +462,7 @@ Safari需要额外的步骤将Web扩展打包为Safari扩展。请参考[Apple�
 
 ---
 
-## 🌟 Star History [![Star History Chart](https://api.star-history.com/svg?repos=xiao-zaiyi/illa-helper&type=Date)](https://star-history.com/#xiao-zaiyi/illa-helper&Date)
+## 🌟 Star History [![Star History Chart](https://star-history.dera.page/svg?repos=xiao-zaiyi/illa-helper&type=Date)](https://star-history.dera.page/#xiao-zaiyi/illa-helper&Date)
 
 
 <div align="center">
